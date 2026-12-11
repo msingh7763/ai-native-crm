@@ -122,7 +122,7 @@ exports.generateCampaign = async (req, res) => {
     let name = "Custom Campaign";
     let subjectLine = "Special Offer for You!";
     let message = "Hi [Name], check out our latest offers tailored for you.";
-    let targetSegmentDescription = "Selected audience";
+    let targetSegmentDescription = "All customers";
     let recommendedChannel = "Email";
 
     if (lowerGoal.includes('winback') || lowerGoal.includes('inactive')) {

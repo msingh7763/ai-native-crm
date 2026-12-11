@@ -26,7 +26,8 @@ Rules:
 - Use MongoDB operators: $gt, $lt, $gte, $lte, $eq, $in, $regex, etc.
 - For date comparisons, calculate the date from: ${new Date().toISOString()}
 - For "inactive X days", use lastOrderDate $lt (today minus X days)
-- If no clear filter, return {}
+- Only return {} if the user explicitly asks for all customers / everyone
+- If the input is a greeting, gibberish, or does not describe a valid audience filter, return {"_error": "Please describe an audience filter (e.g. spend amount, city, or order recency) or say 'all customers'."}
 
 Examples:
 Input: "customers who spent more than 5000"
