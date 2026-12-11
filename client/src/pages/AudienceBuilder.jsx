@@ -24,9 +24,12 @@ const SUGGESTIONS = [
 const ALL_AUDIENCE_REGEX = /\b(all(\s+customers|\s+users|\s+audience)?|everyone|every\s+customer|entire\s+audience)\b/i;
 
 const NO_FILTER_MESSAGE =
-  'Please describe who you want to target — e.g., "spent more than 5000", "from Mumbai", "inactive for 60 days", or "all customers".';
+  'Not matched — please describe who you want to target (e.g., "spent more than 5000", "from Mumbai", "inactive for 60 days", or "all customers").';
 
-const describeQuery = (query) => {
+const describeQuery = (query, isMatched) => {
+  if (!isMatched) {
+    return ['No matching filter found'];
+  }
   if (!query || Object.keys(query).length === 0) {
     return ['All Customers (No filter applied)'];
   }
@@ -92,13 +95,16 @@ const AudienceBuilder = () => {
       const res = await buildSegment(trimmed);
       const queryObj = res.data?.query || {};
       const isEmpty = Object.keys(queryObj).length === 0;
+      const allowAll = ALL_AUDIENCE_REGEX.test(trimmed);
+      const unparsedEmpty = res.data?.matched === false || (isEmpty && !allowAll);
 
-      if (isEmpty && !ALL_AUDIENCE_REGEX.test(trimmed)) {
-        setError(NO_FILTER_MESSAGE);
-        return;
-      }
-
-      setResult(res.data);
+      setResult({
+        ...res.data,
+        query: queryObj,
+        audienceCount: unparsedEmpty ? 0 : res.data?.audienceCount || 0,
+        matched: !unparsedEmpty && (res.data?.audienceCount || 0) > 0,
+        message: unparsedEmpty ? res.data?.message || NO_FILTER_MESSAGE : '',
+      });
       setShowQuery(false);
     } catch (err) {
       setResult(null);
@@ -119,8 +125,8 @@ const AudienceBuilder = () => {
     }
   };
 
-  const filterRules = result ? describeQuery(result.query) : [];
-  const hasMatches = (result?.audienceCount || 0) > 0;
+  const isMatched = Boolean(result?.matched && (result?.audienceCount || 0) > 0);
+  const filterRules = result ? describeQuery(result.query, isMatched) : [];
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -186,32 +192,39 @@ const AudienceBuilder = () => {
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 shadow-xs border border-slate-200/80 dark:border-slate-800 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+              <div
+                className={`p-2.5 rounded-xl ${
+                  isMatched
+                    ? 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
+                    : 'bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                }`}
+              >
                 <Users size={22} />
               </div>
               <div>
                 <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-                  {result.audienceCount} {result.audienceCount === 1 ? 'Customer' : 'Customers'} Matched
+                  {isMatched
+                    ? `${result.audienceCount} ${result.audienceCount === 1 ? 'Customer' : 'Customers'} Matched`
+                    : 'Not Matched'}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {hasMatches
+                  {isMatched
                     ? 'Segment ready for campaign targeting'
-                    : 'Try broadening your spend, city, or date criteria'}
+                    : result.message || 'No customers matched this query. Try specifying spend, city, or order recency.'}
                 </p>
               </div>
             </div>
             <span
               className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold border self-start sm:self-auto ${
-                hasMatches
+                isMatched
                   ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
-                  : 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
+                  : 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30'
               }`}
             >
-              {hasMatches ? 'Ready to Target' : 'No Matches'}
+              {isMatched ? 'Ready to Target' : 'Not Matched'}
             </span>
           </div>
 
-          {/* Human-readable segment rules */}
           <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 p-4">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mb-2.5">
               <Filter size={13} /> Applied Segment Rules
@@ -228,7 +241,6 @@ const AudienceBuilder = () => {
             </div>
           </div>
 
-          {/* Collapsible technical query */}
           <div>
             <button
               type="button"
@@ -258,21 +270,22 @@ const AudienceBuilder = () => {
             )}
           </div>
 
-          <div className="flex justify-end pt-1">
-            <button
-              type="button"
-              disabled={!hasMatches}
-              onClick={() =>
-                navigate('/campaigns/new', {
-                  state: { segmentPrompt: prompt, segmentQuery: result.query },
-                })
-              }
-              className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 text-white px-5 py-2.5 rounded-xl font-semibold text-sm shadow-sm transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-            >
-              Create Campaign for this Segment
-              <ArrowRight size={16} />
-            </button>
-          </div>
+          {isMatched && (
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() =>
+                  navigate('/campaigns/new', {
+                    state: { segmentPrompt: prompt, segmentQuery: result.query },
+                  })
+                }
+                className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 text-white px-5 py-2.5 rounded-xl font-semibold text-sm shadow-sm transition-all cursor-pointer"
+              >
+                Create Campaign for this Segment
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

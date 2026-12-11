@@ -27,12 +27,24 @@ exports.buildSegment = async (req, res) => {
         const query = await generateMongoQueryFromPrompt(trimmedPrompt);
 
         if (query && typeof query === 'object' && query._error) {
-          return res.status(400).json({ message: query._error });
+          return res.json({
+            segmentName: `Segment: ${trimmedPrompt}`,
+            query: {},
+            audienceCount: 0,
+            matched: false,
+            message: query._error,
+          });
         }
 
         const safeQuery = sanitizeQuery(query);
         if (isEmptyQuery(safeQuery) && !allowAll) {
-          return res.status(400).json({ message: NO_FILTER_MESSAGE });
+          return res.json({
+            segmentName: `Segment: ${trimmedPrompt}`,
+            query: {},
+            audienceCount: 0,
+            matched: false,
+            message: NO_FILTER_MESSAGE,
+          });
         }
 
         const customers = await Customer.find(safeQuery);
@@ -94,7 +106,13 @@ exports.buildSegment = async (req, res) => {
     }
 
     if (isEmptyQuery(dummyQuery) && !allowAll) {
-      return res.status(400).json({ message: NO_FILTER_MESSAGE });
+      return res.json({
+        segmentName: `Segment: ${trimmedPrompt}`,
+        query: {},
+        audienceCount: 0,
+        matched: false,
+        message: NO_FILTER_MESSAGE,
+      });
     }
 
     const customers = await Customer.find(dummyQuery);
