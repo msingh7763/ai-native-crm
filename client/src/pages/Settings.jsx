@@ -1,12 +1,44 @@
-import React, { useContext, useState } from 'react';
-import { ThemeContext } from '../App';
+import { useContext, useState } from 'react';
+import { ThemeContext } from '../context/ThemeContext';
 import { motion } from 'framer-motion';
-import { Moon, Sun, Bell, Shield, Database, Check, AlertCircle } from 'lucide-react';
+import { Moon, Bell, Database, Check, AlertCircle } from 'lucide-react';
 import { clearAnalyticsCache } from '../services/api';
 
 const Settings = () => {
   const { darkMode, setDarkMode } = useContext(ThemeContext);
-  const [cacheStatus, setCacheStatus] = useState(null); // null, 'loading', 'success', 'error'
+  const [cacheStatus, setCacheStatus] = useState(null);
+  const [deliveryAlerts, setDeliveryAlerts] = useState(() => {
+    try {
+      return localStorage.getItem('xeno-delivery-alerts') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [weeklyReport, setWeeklyReport] = useState(() => {
+    try {
+      return localStorage.getItem('xeno-weekly-report') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleDeliveryAlerts = (checked) => {
+    setDeliveryAlerts(checked);
+    try {
+      localStorage.setItem('xeno-delivery-alerts', String(checked));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleToggleWeeklyReport = (checked) => {
+    setWeeklyReport(checked);
+    try {
+      localStorage.setItem('xeno-weekly-report', String(checked));
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const handleClearCache = async () => {
     setCacheStatus('loading');
@@ -14,78 +46,123 @@ const Settings = () => {
       await clearAnalyticsCache();
       setCacheStatus('success');
       setTimeout(() => setCacheStatus(null), 3000);
-    } catch (err) {
+    } catch {
       setCacheStatus('error');
       setTimeout(() => setCacheStatus(null), 3000);
     }
   };
 
   return (
-    <motion.div 
-      initial={{ opacity: 0, y: 20 }}
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       className="max-w-4xl mx-auto space-y-6"
     >
-      <h1 className="text-2xl font-bold text-black">Settings</h1>
+      <div>
+        <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
+          Settings
+        </h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+          Configure workspace theme, notification preferences, and analytics cache.
+        </p>
+      </div>
 
-      <div className="bg-white dark:bg-bg-card-dark rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 overflow-hidden">
-        <div className="p-6 border-b border-slate-200 dark:border-slate-700">
-          <h2 className="text-lg font-semibold flex items-center">
-            <Moon className="mr-2" size={20} /> Appearance
+      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xs border border-slate-200/80 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800 overflow-hidden">
+        {/* Appearance */}
+        <div className="p-6">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+            <Moon size={18} className="text-indigo-600 dark:text-indigo-400" /> Appearance
           </h2>
-          <p className="text-sm opacity-70 mt-1">Manage your theme preferences.</p>
-          
-          <div className="mt-4 flex items-center justify-between">
-            <span>Dark Mode</span>
-            <button 
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+            Switch between crisp light mode and dark mode.
+          </p>
+
+          <div className="mt-5 flex items-center justify-between">
+            <div>
+              <p className="text-sm font-medium text-slate-800 dark:text-slate-200">Dark Mode</p>
+              <p className="text-xs text-slate-400 dark:text-slate-500">
+                Persisted automatically in your browser
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={darkMode}
               onClick={() => setDarkMode(!darkMode)}
-              className={`w-12 h-6 rounded-full flex items-center transition-colors px-1 ${darkMode ? 'bg-indigo-300' : 'bg-red-200'}`}
+              className={`w-12 h-6 rounded-full flex items-center transition-colors px-1 cursor-pointer ${
+                darkMode ? 'bg-indigo-600' : 'bg-slate-200 dark:bg-slate-700'
+              }`}
             >
-              <div className={`bg-white w-4 h-4 rounded-full shadow-sm transform transition-transform ${darkMode ? 'translate-x-6' : 'translate-x-0'}`} />
+              <div
+                className={`bg-white w-4 h-4 rounded-full shadow-sm transform transition-transform ${
+                  darkMode ? 'translate-x-6' : 'translate-x-0'
+                }`}
+              />
             </button>
           </div>
         </div>
 
-        <div className="p-6 border-b border-slate-200 dark:border-slate-700">
-          <h2 className="text-lg font-semibold flex items-center">
-            <Bell className="mr-2" size={20} /> Notifications
+        {/* Notifications */}
+        <div className="p-6">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+            <Bell size={18} className="text-indigo-600 dark:text-indigo-400" /> Notifications
           </h2>
-          <p className="text-sm opacity-70 mt-1">Control your email and dashboard alerts.</p>
-          
-          <div className="mt-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span>Campaign Delivery Alerts</span>
-              <input type="checkbox" defaultChecked className="accent-primary w-4 h-4" />
-            </div>
-            <div className="flex items-center justify-between">
-              <span>Weekly Analytics Report</span>
-              <input type="checkbox" className="accent-primary w-4 h-4" />
-            </div>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+            Control your campaign and analytics alerts.
+          </p>
+
+          <div className="mt-5 space-y-4">
+            <label className="flex items-center justify-between cursor-pointer">
+              <span className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                Campaign Delivery Alerts
+              </span>
+              <input
+                type="checkbox"
+                checked={deliveryAlerts}
+                onChange={(e) => handleToggleDeliveryAlerts(e.target.checked)}
+                className="accent-indigo-600 w-4 h-4 rounded cursor-pointer"
+              />
+            </label>
+            <label className="flex items-center justify-between cursor-pointer">
+              <span className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                Weekly Analytics Report
+              </span>
+              <input
+                type="checkbox"
+                checked={weeklyReport}
+                onChange={(e) => handleToggleWeeklyReport(e.target.checked)}
+                className="accent-indigo-600 w-4 h-4 rounded cursor-pointer"
+              />
+            </label>
           </div>
         </div>
 
+        {/* Data Management */}
         <div className="p-6">
-          <h2 className="text-lg font-semibold flex items-center">
-            <Database className="mr-2" size={20} /> Data Management
+          <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+            <Database size={18} className="text-indigo-600 dark:text-indigo-400" /> Data Management
           </h2>
-          <p className="text-sm opacity-70 mt-1">Manage your CRM data and cache.</p>
-          
-          <div className="mt-4 flex items-center">
-            <button 
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+            Force-refresh cached dashboard metrics from MongoDB.
+          </p>
+
+          <div className="mt-5 flex flex-wrap items-center gap-4">
+            <button
+              type="button"
               onClick={handleClearCache}
               disabled={cacheStatus === 'loading'}
-              className="bg-indigo-400 hover:bg-indigo-500 text-white px-4 py-2 rounded-lg font-medium transition-colors disabled:opacity-50"
+              className="bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-sm font-medium transition-colors disabled:opacity-50 cursor-pointer"
             >
-              {cacheStatus === 'loading' ? 'Clearing...' : 'Clear Analytics Cache'}
+              {cacheStatus === 'loading' ? 'Clearing…' : 'Clear Analytics Cache'}
             </button>
             {cacheStatus === 'success' && (
-              <span className="ml-4 text-green-600 dark:text-green-400 flex items-center text-sm font-medium">
-                <Check size={16} className="mr-1" /> Cache Cleared!
+              <span className="text-emerald-600 dark:text-emerald-400 flex items-center text-sm font-medium">
+                <Check size={16} className="mr-1.5" /> Cache Cleared!
               </span>
             )}
             {cacheStatus === 'error' && (
-              <span className="ml-4 text-indigo-400 flex items-center text-sm font-medium">
-                <AlertCircle size={16} className="mr-1" /> Failed to clear cache
+              <span className="text-rose-600 dark:text-rose-400 flex items-center text-sm font-medium">
+                <AlertCircle size={16} className="mr-1.5" /> Failed to clear cache
               </span>
             )}
           </div>

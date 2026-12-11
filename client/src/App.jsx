@@ -1,5 +1,6 @@
-import React, { useState, useEffect, createContext } from 'react';
+import { useState } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { ThemeProvider } from './context/ThemeProvider';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import Dashboard from './pages/Dashboard';
@@ -8,53 +9,33 @@ import AudienceBuilder from './pages/AudienceBuilder';
 import CampaignBuilder from './pages/CampaignBuilder';
 import CampaignHistory from './pages/CampaignHistory';
 import Settings from './pages/Settings';
-import { API_URL } from './services/api';
-
-export const ThemeContext = createContext();
 
 function App() {
-  const [darkMode, setDarkMode] = useState(false);
-  const [liveUpdates, setLiveUpdates] = useState([]);
-
-  useEffect(() => {
-    if (darkMode) {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-  }, [darkMode]);
-
-  useEffect(() => {
-    // Setup SSE for live dashboard updates
-    const eventSource = new EventSource(`${API_URL}/webhook/stream`);
-    eventSource.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      setLiveUpdates((prev) => [data, ...prev].slice(0, 10)); // keep last 10 updates
-    };
-    return () => eventSource.close();
-  }, []);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
-    <ThemeContext.Provider value={{ darkMode, setDarkMode, liveUpdates }}>
+    <ThemeProvider>
       <BrowserRouter>
-        <div className={`flex h-screen transition-colors duration-200 ${darkMode ? 'dark bg-slate-900 text-white' : 'bg-slate-50 text-black'}`}>
-          <Sidebar />
-          <div className="flex-1 flex flex-col overflow-hidden">
-            <Header />
-            <main className="flex-1 overflow-x-hidden overflow-y-auto p-6">
-              <Routes>
-                <Route path="/" element={<Dashboard />} />
-                <Route path="/customers" element={<Customers />} />
-                <Route path="/segments" element={<AudienceBuilder />} />
-                <Route path="/campaigns/new" element={<CampaignBuilder />} />
-                <Route path="/campaigns" element={<CampaignHistory />} />
-                <Route path="/settings" element={<Settings />} />
-              </Routes>
+        <div className="flex h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-200 overflow-hidden">
+          <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+          <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+            <Header onMenuClick={() => setSidebarOpen(true)} />
+            <main className="flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6 lg:p-8">
+              <div className="max-w-7xl mx-auto">
+                <Routes>
+                  <Route path="/" element={<Dashboard />} />
+                  <Route path="/customers" element={<Customers />} />
+                  <Route path="/segments" element={<AudienceBuilder />} />
+                  <Route path="/campaigns/new" element={<CampaignBuilder />} />
+                  <Route path="/campaigns" element={<CampaignHistory />} />
+                  <Route path="/settings" element={<Settings />} />
+                </Routes>
+              </div>
             </main>
           </div>
         </div>
       </BrowserRouter>
-    </ThemeContext.Provider>
+    </ThemeProvider>
   );
 }
 

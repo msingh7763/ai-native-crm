@@ -41,9 +41,20 @@ exports.buildSegment = async (req, res) => {
       const cityMatch = lowerPrompt.match(/(?:from|in|city)\s+([a-z]+)/i);
       if (cityMatch) dummyQuery.city = { $regex: cityMatch[1], $options: 'i' };
     }
-    if (lowerPrompt.includes('inactive') || lowerPrompt.includes("haven't") || lowerPrompt.includes('days')) {
-      const daysMatch = lowerPrompt.match(/(\d+)\s*days/);
-      const days = daysMatch ? parseInt(daysMatch[1]) : 60;
+    if (
+      lowerPrompt.includes('inactive') ||
+      lowerPrompt.includes("haven't") ||
+      lowerPrompt.includes('days') ||
+      lowerPrompt.includes('month') ||
+      lowerPrompt.includes('churn')
+    ) {
+      const daysMatch = lowerPrompt.match(/(\d+)\s*days?/);
+      const monthsMatch = lowerPrompt.match(/(\d+)\s*months?/);
+      const days = daysMatch
+        ? parseInt(daysMatch[1], 10)
+        : monthsMatch
+        ? parseInt(monthsMatch[1], 10) * 30
+        : 60;
       const cutoff = new Date();
       cutoff.setDate(cutoff.getDate() - days);
       dummyQuery.lastOrderDate = { $lt: cutoff };

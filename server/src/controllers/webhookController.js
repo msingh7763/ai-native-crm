@@ -19,9 +19,15 @@ exports.streamUpdates = (req, res) => {
 
 const notifyClients = (log) => {
   clients.forEach(client => {
-    client.write(`data: ${JSON.stringify(log)}\n\n`);
+    try {
+      client.write(`data: ${JSON.stringify(log)}\n\n`);
+    } catch {
+      // Ignore closed connections; 'close' handler will prune them
+    }
   });
 };
+
+exports.notifyClients = notifyClients;
 
 exports.handleReceipt = async (req, res) => {
   try {

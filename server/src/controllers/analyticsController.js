@@ -114,21 +114,23 @@ exports.getAnalytics = async (req, res) => {
       statusCounts[item._id] = item.count;
     });
 
-    console.log('Communication Status Counts:', statusCounts);
+    // Status totals (Converted implies delivered, opened, and clicked)
+    const converted = statusCounts.converted || 0;
 
-    // Status totals
     const delivered =
       (statusCounts.delivered || 0) +
       (statusCounts.opened || 0) +
       (statusCounts.read || 0) +
-      (statusCounts.clicked || 0);
+      (statusCounts.clicked || 0) +
+      converted;
 
     const opened =
       (statusCounts.opened || 0) +
       (statusCounts.read || 0) +
-      (statusCounts.clicked || 0);
+      (statusCounts.clicked || 0) +
+      converted;
 
-    const clicked = statusCounts.clicked || 0;
+    const clicked = (statusCounts.clicked || 0) + converted;
 
     const failed = statusCounts.failed || 0;
 

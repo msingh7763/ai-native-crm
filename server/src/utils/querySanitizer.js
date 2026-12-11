@@ -11,7 +11,8 @@ const ALLOWED_OPERATORS = new Set([
   '$in',
   '$nin',
   '$exists',
-  '$regex'
+  '$regex',
+  '$options'
 ]);
 
 const FIELD_NAME_PATTERN = /^[a-zA-Z0-9_.]+$/;

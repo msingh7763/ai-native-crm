@@ -4,6 +4,8 @@ const CommunicationLog = require('../models/CommunicationLog');
 const { generateCampaignContent } = require('../services/aiService');
 const { sanitizeQuery } = require('../utils/querySanitizer');
 const { addToQueue } = require('../services/inMemoryQueue');
+const { clearCache } = require('../services/inMemoryCache');
+const { notifyClients } = require('./webhookController');
 const axios = require('axios');
 
 const getDeterministicDummyStats = (campaignId, audienceCount = 100) => {
@@ -159,10 +161,56 @@ exports.deleteCampaign = async (req, res) => {
     if (!campaign) return res.status(404).json({ message: 'Campaign not found' });
     // Also clean up all communication logs for this campaign
     await CommunicationLog.deleteMany({ campaignId: req.params.id });
+    clearCache('analytics_dashboard');
     res.json({ message: 'Campaign deleted successfully' });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
+};
+
+// Sleep helper — keeps the delay simulation without relying on detached setTimeout
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+// Assign a random delivery status using real-world probabilities
+const pickDeliveryStatus = () => {
+  const rand = Math.random() * 100;
+  if      (rand < 10) return 'Failed';
+  else if (rand < 30) return 'Delivered';
+  else if (rand < 65) return 'Opened';
+  else if (rand < 85) return 'Read';
+  else if (rand < 95) return 'Clicked';
+  else                return 'Converted';
+};
+
+// Simulate async delivery for a single CommunicationLog and complete campaign when all resolve
+const simulateLogDelivery = (logId, campaignId, minDelay = 1000, maxDelay = 3000) => {
+  (async () => {
+    try {
+      const delay = Math.floor(Math.random() * (maxDelay - minDelay)) + minDelay;
+      await sleep(delay);
+
+      const status = pickDeliveryStatus();
+      const updatedLog = await CommunicationLog.findByIdAndUpdate(
+        logId,
+        { status },
+        { returnDocument: 'after' }
+      );
+      clearCache('analytics_dashboard');
+      if (updatedLog) notifyClients(updatedLog);
+
+      const pendingLeft = await CommunicationLog.countDocuments({
+        campaignId,
+        status: 'Pending',
+      });
+      if (pendingLeft === 0) {
+        await Campaign.findByIdAndUpdate(campaignId, { status: 'Completed' });
+        clearCache('analytics_dashboard');
+        notifyClients({ campaignId, status: 'Completed' });
+      }
+    } catch (err) {
+      console.error(`[Sim] Failed to simulate log ${logId}:`, err.message);
+    }
+  })();
 };
 
 exports.retryCampaignDelivery = async (req, res) => {
@@ -179,43 +227,13 @@ exports.retryCampaignDelivery = async (req, res) => {
       return res.json({ message: 'No pending logs to retry', resolved: 0 });
     }
 
-    const { clearCache } = require('../services/inMemoryCache');
-    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-
-    // Re-queue all pending logs through the simulator
-    const { addToQueue } = require('../services/inMemoryQueue');
     pendingLogs.forEach(log => {
-      addToQueue(async () => {
-        // Run simulation asynchronously so queue finishes immediately
-        (async () => {
-          const delay = Math.floor(Math.random() * 1500) + 500;
-          await sleep(delay);
-
-          const rand = Math.random() * 100;
-          let status;
-          if      (rand < 10) status = 'Failed';
-          else if (rand < 30) status = 'Delivered';
-          else if (rand < 65) status = 'Opened';
-          else if (rand < 85) status = 'Read';
-          else if (rand < 95) status = 'Clicked';
-          else                status = 'Converted';
-
-          await CommunicationLog.findByIdAndUpdate(log._id, { status });
-          clearCache('analytics_dashboard');
-
-          const stillPending = await CommunicationLog.countDocuments({
-            campaignId: campaign._id, status: 'Pending',
-          });
-          if (stillPending === 0) {
-            await Campaign.findByIdAndUpdate(campaign._id, { status: 'Completed' });
-            clearCache('analytics_dashboard');
-          }
-        })();
-      });
+      addToQueue(() => simulateLogDelivery(log._id, campaign._id, 500, 2000));
     });
 
     // Mark campaign Running so the client starts polling again
     await Campaign.findByIdAndUpdate(campaign._id, { status: 'Running' });
+    clearCache('analytics_dashboard');
 
     res.json({ message: `Retrying delivery for ${pendingLogs.length} pending messages`, resolved: pendingLogs.length });
   } catch (error) {
@@ -305,43 +323,34 @@ exports.getCampaignStats = async (req, res) => {
   }
 };
 
-// Sleep helper — keeps the delay simulation without relying on detached setTimeout
-const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-
-// Assign a random delivery status using real-world probabilities
-const pickDeliveryStatus = () => {
-  const rand = Math.random() * 100;
-  if      (rand < 10) return 'Failed';
-  else if (rand < 30) return 'Delivered';
-  else if (rand < 65) return 'Opened';
-  else if (rand < 85) return 'Read';
-  else if (rand < 95) return 'Clicked';
-  else                return 'Converted';
-};
-
 exports.saveAndLaunchCampaign = async (req, res) => {
   try {
     const { name, goal, subjectLine, message, channel, targetSegment } = req.body;
-    const safeTargetSegment = sanitizeQuery(targetSegment);
+    if (!name || !subjectLine || !message || !channel) {
+      return res.status(400).json({ message: 'name, subjectLine, message, and channel are required' });
+    }
 
+    const safeTargetSegment = targetSegment ? sanitizeQuery(targetSegment) : {};
     const customers = await Customer.find(safeTargetSegment);
 
     const campaign = new Campaign({
-      name, goal, subjectLine, message, channel,
+      name,
+      goal: goal || name,
+      subjectLine,
+      message,
+      channel,
       targetSegment: safeTargetSegment,
-      status: 'Running',
+      status: customers.length === 0 ? 'Completed' : 'Running',
       audienceCount: customers.length,
     });
     await campaign.save();
+    clearCache('analytics_dashboard');
 
     const channelServiceUrl = process.env.CHANNEL_SERVICE_URL;
     const useExternalService = !!channelServiceUrl;
 
-    const { clearCache } = require('../services/inMemoryCache');
-
     customers.forEach(customer => {
       addToQueue(async () => {
-        // 1. Create log as Pending
         const log = new CommunicationLog({
           campaignId: campaign._id,
           customerId: customer._id,
@@ -351,13 +360,11 @@ exports.saveAndLaunchCampaign = async (req, res) => {
         await log.save();
 
         if (useExternalService) {
-          // --- External channel service path ---
           let recipient = customer.email;
           if (channel === 'WhatsApp' || channel === 'SMS' || channel === 'RCS') {
             recipient = customer.phone;
           }
-          
-          // Trigger axios post in background without blocking the queue
+
           axios.post(channelServiceUrl, {
             logId: log._id,
             customerId: customer._id,
@@ -365,12 +372,11 @@ exports.saveAndLaunchCampaign = async (req, res) => {
             channel,
             recipient,
             subjectLine,
-            message: message.replace('[Name]', customer.name),
+            message: (message || '').replace(/\[Name\]/g, customer.name),
           }).catch(async (err) => {
             console.error('Channel service error:', err.message);
             await CommunicationLog.findByIdAndUpdate(log._id, { status: 'Failed' });
-            
-            // Check if campaign is fully completed on error
+
             const pendingLeft = await CommunicationLog.countDocuments({
               campaignId: campaign._id,
               status: 'Pending',
@@ -381,29 +387,7 @@ exports.saveAndLaunchCampaign = async (req, res) => {
             }
           });
         } else {
-          // --- In-process simulator path ---
-          // Run simulation delay and status updates in background
-          (async () => {
-            const delay = Math.floor(Math.random() * 2000) + 1000; // 1-3s
-            await sleep(delay);
-
-            const status = pickDeliveryStatus();
-            await CommunicationLog.findByIdAndUpdate(log._id, { status });
-            clearCache('analytics_dashboard');
-
-            console.log(`[Sim] log ${log._id} → ${status}`);
-
-            // Check if campaign is fully completed
-            const pendingLeft = await CommunicationLog.countDocuments({
-              campaignId: campaign._id,
-              status: 'Pending',
-            });
-            if (pendingLeft === 0) {
-              await Campaign.findByIdAndUpdate(campaign._id, { status: 'Completed' });
-              clearCache('analytics_dashboard');
-              console.log(`[Sim] Campaign ${campaign._id} Completed`);
-            }
-          })();
+          simulateLogDelivery(log._id, campaign._id, 1000, 3000);
         }
       });
     });
